@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bus Jam - 100 Levels</title>
+    <style>
+        :root {
+            --accent: #FFD700;
+        }
+        body {
+            margin: 0; padding: 0;
+            font-family: 'Segoe UI', sans-serif;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            height: 100vh; overflow: hidden; color: white;
+        }
+
+        #game-container {
+            width: 360px; background: rgba(0,0,0,0.4);
+            padding: 20px; border-radius: 25px; text-align: center;
+            border: 2px solid rgba(255,255,255,0.1); backdrop-filter: blur(15px);
+        }
+
+        /* Human Styles */
+        .passenger-container {
+            position: relative; width: 30px; height: 45px;
+            display: flex; flex-direction: column; align-items: center;
+            margin: 0 5px; transition: transform 0.3s;
+        }
+        .head { width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
+        .body-trunk { width: 12px; height: 18px; background: currentColor; position: relative; border-radius: 2px; }
+        .arm { position: absolute; width: 3px; height: 12px; background: currentColor; top: 0; }
+        .arm.left { left: -4px; transform: rotate(15deg); }
+        .arm.right { right: -4px; transform: rotate(-15deg); }
+        .leg { position: absolute; width: 4px; height: 12px; background: currentColor; bottom: -10px; }
+        .leg.left { left: 0; }
+        .leg.right { right: 0; }
+
+        #passenger-lane {
+            display: flex; justify-content: center; height: 65px; margin-bottom: 15px;
+            background: rgba(255,255,255,0.1); border-radius: 15px; padding-top: 10px;
+        }
+
+        #parking-lot {
+            position: relative; width: 300px; height: 300px;
+            background: #2c3e50; margin: 0 auto; border-radius: 15px;
+            border: 5px solid #34495e; box-shadow: inset 0 0 20px #000;
+        }
+
+        .bus {
+            position: absolute; border-radius: 10px; cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 20px; transition: all 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 5px 15px rgba(0,0,0,0.4);
+        }
+
+        .bus.moving-out { transform: translateY(-450px) !important; opacity: 0; }
+
+        /* Level Up Flash & Cup */
+        #flash-screen {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: white; opacity: 0; pointer-events: none; z-index: 100;
+        }
+        #winner-popup {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0);
+            background: rgba(255,215,0,0.9); padding: 30px; border-radius: 50%;
+            z-index: 101; transition: 0.5s; font-size: 50px;
+        }
+        .show-winner { transform: translate(-50%, -50%) scale(1) !important; }
+
+        .stats-bar { display: flex; justify-content: space-around; margin-bottom: 10px; font-weight: bold; }
+        .ad-btn { background: #e74c3c; color: white; display: none; margin-top: 10px; }
+        button { padding: 8px 18px; border: none; border-radius: 20px; background: #27ae60; color: white; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+    <div id="flash-screen"></div>
+    <div id="winner-popup">🏆</div>
+
+    <div id="game-container">
+        <div style="font-size: 1.5rem; margin-bottom: 10px;">Level: <span id="level-num">1</span></div>
+        <div class="stats-bar">
+            <div>Moves: <span id="move-count">15</span></div>
+            <div>Score: <span id="score">0</span></div>
+        </div>
+
+        <div id="passenger-lane"></div>
+
+        <div id="parking-lot"></div>
+
+        <div id="msg-box" style="margin: 10px 0; height: 20px; font-size: 0.9rem;">Yatriyon ko unki bus mein bhejye!</div>
+        
+        <button id="ad-btn" class="ad-btn" onclick="showFakeAd()">🎥 Watch Ad for +5 Moves</button>
+        <button onclick="resetGame()">Restart</button>
+    </div>
+
+    <audio id="bgMusic" loop>
+        <source src="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-8.mp3" type="audio/mpeg">
+    </audio>
+
+    <script>
+        const colors = ['#FF4136', '#0074D9', '#FFDC00', '#2ECC40', '#B10DC9', '#FF851B'];
+        let moves = 15;
+        let score = 0;
+        let level = 1;
+        let waitingColors = [];
+        let canClick = true;
+
+        function updatePassengerUI() {
+            const lane = document.getElementById('passenger-lane');
+            lane.innerHTML = '';
+            waitingColors.forEach(color => {
+                const p = document.createElement('div');
+                p.className = 'passenger-container';
+                p.style.color = color;
+                p.innerHTML = `<div class="head"></div><div class="body-trunk"><div class="arm left"></div><div class="arm right"></div><div class="leg left"></div><div class="leg right"></div></div>`;
+                lane.appendChild(p);
+            });
+        }
+
+        function renderBuses() {
+            const lot = document.getElementById('parking-lot');
+            lot.innerHTML = '';
+            // Har level par random bus positions
+            for(let i=0; i<4; i++) {
+                const b = document.createElement('div');
+                b.className = 'bus';
+                let color = colors[i % colors.length];
+                b.style.backgroundColor = color;
+                b.style.width = (Math.random() > 0.5 ? 100 : 45) + 'px';
+                b.style.height = (b.style.width === '100px' ? 45 : 100) + 'px';
+                b.style.left = (Math.random() * 200) + 'px';
+                b.style.top = (Math.random() * 200) + 'px';
+                b.innerHTML = "🚌";
+                b.onclick = () => handleBusClick(b, color);
+                lot.appendChild(b);
+            }
+        }
+
+        function handleBusClick(element, busColor) {
+            if(!canClick || moves <= 0) return;
+            document.getElementById('bgMusic').play();
+
+            if(busColor === waitingColors[0]) {
+                canClick = false;
+                score += 20;
+                element.classList.add('moving-out');
+                
+                setTimeout(() => {
+                    waitingColors.shift();
+                    waitingColors.push(colors[Math.floor(Math.random() * (Math.min(level + 2, colors.length)))]);
+                    updatePassengerUI();
+                    checkLevelUp();
+                    canClick = true;
+                }, 500);
+            } else {
+                moves--;
+                checkGameOver();
+            }
+            updateStats();
+        }
+
+        function checkLevelUp() {
+            // Har 500 score par level up
+            if(score >= level * 200) {
+                level++;
+                if(level > 100) alert("Master! You cleared all 100 levels!");
+                showWinnerEffect();
+                moves += 10; // Bonus moves on level up
+            }
+        }
+
+        function showWinnerEffect() {
+            const flash = document.getElementById('flash-screen');
+            const cup = document.getElementById('winner-popup');
+            
+            flash.style.opacity = '1';
+            cup.classList.add('show-winner');
+            
+            setTimeout(() => {
+                flash.style.opacity = '0';
+                setTimeout(() => cup.classList.remove('show-winner'), 1000);
+                renderBuses();
+            }, 300);
+        }
+
+        function checkGameOver() {
+            if(moves <= 0) {
+                document.getElementById('msg-box').innerText = "Moves Khatam!";
+                document.getElementById('ad-btn').style.display = 'inline-block';
+            }
+        }
+
+        function showFakeAd() {
+            alert("Ad chal rahi hai... (Simulated)");
+            setTimeout(() => {
+                moves += 5;
+                document.getElementById('ad-btn').style.display = 'none';
+                document.getElementById('msg-box').innerText = "5 Bonus Moves mile!";
+                updateStats();
+            }, 1000);
+        }
+
+        function updateStats() {
+            document.getElementById('move-count').innerText = moves;
+            document.getElementById('score').innerText = score;
+            document.getElementById('level-num').innerText = level;
+        }
+
+        function initGame() {
+            level = 1; score = 0; moves = 15;
+            waitingColors = [];
+            for(let i=0; i<5; i++) waitingColors.push(colors[Math.floor(Math.random()*3)]);
+            updateStats();
+            updatePassengerUI();
+            renderBuses();
+            document.getElementById('ad-btn').style.display = 'none';
+        }
+
+        function resetGame() { initGame(); }
+        initGame();
+    </script>
+</body>
+</html>
